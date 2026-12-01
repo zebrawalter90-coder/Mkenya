@@ -119,57 +119,38 @@ export default function AddProduct() {
     setError(null);
 
     try {
-      const objectPaths: string[] = [];
-      for (const [index, imageFile] of imageFiles.entries()) {
+      let completedUploads = 0;
+      setUploadProgress(`Uploading 0 of ${imageFiles.length} photos…`);
+      const objectPaths = await Promise.all(imageFiles.map(async (imageFile) => {
         const previouslyUploadedPath = uploadedObjectPathsRef.current.get(imageFile);
         if (previouslyUploadedPath) {
-          objectPaths.push(previouslyUploadedPath);
-          setUploadProgress(`Reusing photo ${index + 1} of ${imageFiles.length}…`);
-          continue;
+          completedUploads += 1;
+          setUploadProgress(`Uploading ${completedUploads} of ${imageFiles.length} photos…`);
+          return previouslyUploadedPath;
         }
 
-        setUploadProgress(`Uploading photo ${index + 1} of ${imageFiles.length}…`);
-        let objectPath: string;
-        if (import.meta.env.PROD) {
-          const extension = imageFile.type === "image/png"
-            ? "png"
-            : imageFile.type === "image/webp"
-              ? "webp"
-              : "jpg";
-          const blob = await uploadBlob(
-            `product-images/${window.crypto.randomUUID()}.${extension}`,
-            imageFile,
-            {
-              access: "public",
-              handleUploadUrl: apiUrl("/api/storage/uploads"),
-            },
-          );
-          objectPath = blob.url;
-          if (!objectPath.startsWith("https://")) {
-            throw new Error("Photo upload returned an invalid image URL. Please retry.");
-          }
-        } else {
-          const formData = new FormData();
-          formData.append("file", imageFile);
-          const uploadRes = await fetch(apiUrl("/api/storage/uploads"), {
-            method: "POST",
-            body: formData,
-          });
-
-          if (!uploadRes.ok) {
-            const body = await uploadRes.json().catch(() => ({}));
-            throw new Error((body as any).error ?? `Upload failed (${uploadRes.status})`);
-          }
-          const response = (await uploadRes.json()) as { objectPath: string };
-          objectPath = response.objectPath;
-          if (!objectPath.startsWith("/objects/uploads/")) {
-            throw new Error("Photo upload returned an invalid storage path. Please retry.");
-          }
+        const extension = imageFile.type === "image/png"
+          ? "png"
+          : imageFile.type === "image/webp"
+            ? "webp"
+            : "jpg";
+        const blob = await uploadBlob(
+          `product-images/${window.crypto.randomUUID()}.${extension}`,
+          imageFile,
+          {
+            access: "public",
+            handleUploadUrl: apiUrl("/api/storage/uploads"),
+          },
+        );
+        if (!blob.url.startsWith("https://")) {
+          throw new Error("Photo upload returned an invalid image URL. Please retry.");
         }
 
-        uploadedObjectPathsRef.current.set(imageFile, objectPath);
-        objectPaths.push(objectPath);
-      }
+        uploadedObjectPathsRef.current.set(imageFile, blob.url);
+        completedUploads += 1;
+        setUploadProgress(`Uploading ${completedUploads} of ${imageFiles.length} photos…`);
+        return blob.url;
+      }));
 
       setUploadProgress("Saving your listing…");
       await createProduct.mutateAsync({
