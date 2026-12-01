@@ -39,9 +39,28 @@ router.post("/storage/uploads", async (req, res): Promise<void> => {
 
   const origin = req.get("origin");
   const host = req.get("host");
+  const isDeployedEnvironment =
+    process.env.NODE_ENV === "production" ||
+    process.env.VERCEL_ENV === "production" ||
+    process.env.VERCEL_ENV === "preview";
+
+  if (isDeployedEnvironment && (!origin || !host)) {
+    res.status(403).json({ error: "Uploads must come from this shop." });
+    return;
+  }
+
   if (origin && host) {
     try {
-      if (new URL(origin).host.toLowerCase() !== host.toLowerCase()) {
+      const originUrl = new URL(origin);
+      const requestHost = new URL(`http://${host}`).hostname.toLowerCase();
+      const sameOrigin = originUrl.host.toLowerCase() === host.toLowerCase();
+      const localDevProxy =
+        !isDeployedEnvironment &&
+        originUrl.protocol === "http:" &&
+        originUrl.hostname.toLowerCase() === requestHost &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(requestHost);
+
+      if (!sameOrigin && !localDevProxy) {
         res.status(403).json({ error: "Uploads must come from this shop." });
         return;
       }
